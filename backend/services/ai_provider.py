@@ -1,5 +1,5 @@
 """
-Unified AI provider interface for Ollama, OpenAI, and Claude.
+Unified AI provider interface for Ollama, OpenAI, Claude, and xAI.
 """
 
 import json
@@ -30,6 +30,15 @@ class AIProvider:
             return _openai_complete(prompt, model or "gpt-4o", api_key or "", system_prompt, temperature)
         elif provider == "claude":
             return _claude_complete(prompt, model or "claude-sonnet-4-20250514", api_key or "", system_prompt, temperature)
+        elif provider == "xai":
+            return _openai_compatible_complete(
+                prompt,
+                model or "grok-4.3",
+                api_key or "",
+                base_url or "https://api.x.ai/v1",
+                system_prompt,
+                temperature,
+            )
         else:
             raise ValueError(f"Unknown provider: {provider}")
 
@@ -80,6 +89,34 @@ def _openai_complete(prompt: str, model: str, api_key: str, system_prompt: Optio
         return response.choices[0].message.content.strip()
     except Exception as e:
         logger.error(f"OpenAI error: {e}")
+        raise
+
+
+def _openai_compatible_complete(
+    prompt: str,
+    model: str,
+    api_key: str,
+    base_url: str,
+    system_prompt: Optional[str],
+    temperature: float,
+) -> str:
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key, base_url=base_url)
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        response = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        return (response.choices[0].message.content or "").strip()
+    except Exception as e:
+        logger.error(f"OpenAI-compatible provider error: {e}")
         raise
 
 

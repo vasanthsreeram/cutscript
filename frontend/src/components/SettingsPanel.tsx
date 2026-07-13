@@ -2,7 +2,7 @@ import { useAIStore } from '../store/aiStore';
 import { useState, useEffect } from 'react';
 import type { AIProvider } from '../types/project';
 import { useEditorStore } from '../store/editorStore';
-import { Bot, Cloud, Brain, RefreshCw } from 'lucide-react';
+import { Bot, Cloud, Brain, RefreshCw, AudioLines } from 'lucide-react';
 
 export default function SettingsPanel() {
   const { providers, defaultProvider, setProviderConfig, setDefaultProvider } = useAIStore();
@@ -33,12 +33,14 @@ export default function SettingsPanel() {
     ollama: <Bot className="w-4 h-4" />,
     openai: <Cloud className="w-4 h-4" />,
     claude: <Brain className="w-4 h-4" />,
+    xai: <AudioLines className="w-4 h-4" />,
   };
 
   const providerLabels: Record<AIProvider, string> = {
     ollama: 'Ollama (Local)',
     openai: 'OpenAI',
     claude: 'Claude (Anthropic)',
+    xai: 'xAI Grok',
   };
 
   return (
@@ -48,8 +50,8 @@ export default function SettingsPanel() {
       {/* Default provider selector */}
       <div className="space-y-2">
         <label className="text-xs text-editor-text-muted font-medium">Default AI Provider</label>
-        <div className="grid grid-cols-3 gap-1.5">
-          {(['ollama', 'openai', 'claude'] as AIProvider[]).map((p) => (
+        <div className="grid grid-cols-4 gap-1.5">
+          {(['ollama', 'openai', 'claude', 'xai'] as AIProvider[]).map((p) => (
             <button
               key={p}
               onClick={() => setDefaultProvider(p)}
@@ -138,6 +140,29 @@ export default function SettingsPanel() {
           value={providers.claude.model}
           onChange={(v) => setProviderConfig('claude', { model: v })}
           placeholder="claude-sonnet-4-20250514"
+        />
+      </ProviderSection>
+
+      {/* xAI settings */}
+      <ProviderSection title="xAI Grok" icon={providerIcons.xai}>
+        <InputField
+          label="API Key"
+          value={providers.xai.apiKey || ''}
+          onChange={(v) => setProviderConfig('xai', { apiKey: v })}
+          placeholder="xai-..."
+          type="password"
+        />
+        <InputField
+          label="Base URL"
+          value={providers.xai.baseUrl || ''}
+          onChange={(v) => setProviderConfig('xai', { baseUrl: v })}
+          placeholder="https://api.x.ai/v1"
+        />
+        <InputField
+          label="Model"
+          value={providers.xai.model}
+          onChange={(v) => setProviderConfig('xai', { model: v })}
+          placeholder="grok-4.3"
         />
       </ProviderSection>
     </div>

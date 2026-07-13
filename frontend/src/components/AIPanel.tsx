@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { useAIStore } from '../store/aiStore';
-import { Sparkles, Scissors, Film, Loader2, Check, X, Play, Download } from 'lucide-react';
+import { Sparkles, Scissors, Film, Loader2, Check, X, Play, Download, AudioLines } from 'lucide-react';
 import type { ClipSuggestion } from '../types/project';
 
 export default function AIPanel() {
@@ -20,7 +20,11 @@ export default function AIPanel() {
     setProcessing,
   } = useAIStore();
 
-  const [activeTab, setActiveTab] = useState<'filler' | 'clips'>('filler');
+  const [activeTab, setActiveTab] = useState<'filler' | 'clips' | 'tts'>('filler');
+  const [ttsText, setTtsText] = useState('');
+  const [ttsVoice, setTtsVoice] = useState('vas_default');
+  const [ttsStyle, setTtsStyle] = useState('');
+  const [ttsOutputPath, setTtsOutputPath] = useState('');
 
   const detectFillers = useCallback(async () => {
     if (words.length === 0) return;
@@ -106,6 +110,34 @@ export default function AIPanel() {
     [setCurrentTime],
   );
 
+  const generateTTS = useCallback(async () => {
+    if (!ttsText.trim() || !ttsOutputPath.trim()) return;
+    setProcessing(true, 'Generating voiceover...');
+    try {
+      const res = await fetch(`${backendUrl}/ai/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: ttsText,
+          output_path: ttsOutputPath,
+          provider: 'dub',
+          voice: ttsVoice,
+          style: ttsStyle || undefined,
+          format: 'mp3',
+          language: 'en',
+        }),
+      });
+      if (!res.ok) throw new Error('TTS failed');
+      const data = await res.json();
+      alert(`Voiceover saved to: ${data.output_path}`);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to generate voiceover. Check console for details.');
+    } finally {
+      setProcessing(false);
+    }
+  }, [ttsText, ttsOutputPath, ttsVoice, ttsStyle, backendUrl, setProcessing]);
+
   const [exportingClipIndex, setExportingClipIndex] = useState<number | null>(null);
 
   const handleExportClip = useCallback(
@@ -156,6 +188,12 @@ export default function AIPanel() {
           onClick={() => setActiveTab('clips')}
           icon={<Film className="w-3.5 h-3.5" />}
           label="Create Clips"
+        />
+        <TabButton
+          active={activeTab === 'tts'}
+          onClick={() => setActiveTab('tts')}
+          icon={<AudioLines className="w-3.5 h-3.5" />}
+          label="Voiceover"
         />
       </div>
 
@@ -236,6 +274,73 @@ export default function AIPanel() {
             {fillerResult && fillerResult.fillerWords.length === 0 && (
               <p className="text-xs text-editor-success">No filler words detected.</p>
             )}
+          </div>
+        )}
+
+        {activeTab === 'tts' && (
+          <div className="space-y-4">
+            <p className="text-xs text-editor-text-muted">
+              Generate an MP3 voiceover with the Voice Studio model from dub.lintware.com.
+            </p>
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-editor-text-muted font-medium">Voiceover text</label>
+              <textarea
+                value={ttsText}
+                onChange={(e) => setTtsText(e.target.value)}
+                placeholder="Paste narration text..."
+                rows={5}
+                className="w-full px-2.5 py-2 text-xs bg-editor-surface border border-editor-border rounded focus:border-editor-accent focus:outline-none resize-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <label className="text-[11px] text-editor-text-muted font-medium">Voice profile</label>
+                <input
+                  type="text"
+                  value={ttsVoice}
+                  onChange={(e) => setTtsVoice(e.target.value)}
+                  placeholder="vas_default"
+                  className="w-full px-2.5 py-1.5 text-xs bg-editor-surface border border-editor-border rounded focus:border-editor-accent focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] text-editor-text-muted font-medium">Output path</label>
+                <input
+                  type="text"
+                  value={ttsOutputPath}
+                  onChange={(e) => setTtsOutputPath(e.target.value)}
+                  placeholder="/tmp/voiceover.mp3"
+                  className="w-full px-2.5 py-1.5 text-xs bg-editor-surface border border-editor-border rounded focus:border-editor-accent focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-editor-text-muted font-medium">Freeform voice tokens</label>
+              <input
+                type="text"
+                value={ttsStyle}
+                onChange={(e) => setTtsStyle(e.target.value)}
+                placeholder="<|emotion:elation|>"
+                className="w-full px-2.5 py-1.5 text-xs bg-editor-surface border border-editor-border rounded focus:border-editor-accent focus:outline-none"
+              />
+            </div>
+            <button
+              onClick={generateTTS}
+              disabled={isProcessing || !ttsText.trim() || !ttsOutputPath.trim()}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-editor-accent hover:bg-editor-accent-hover disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
+            >
+              {isProcessing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {processingMessage}
+                </>
+              ) : (
+                <>
+                  <AudioLines className="w-4 h-4" />
+                  Generate Voiceover
+                </>
+              )}
+            </button>
           </div>
         )}
 

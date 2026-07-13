@@ -4,6 +4,13 @@ import type { AIProvider, AIProviderConfig, FillerWordResult, ClipSuggestion } f
 
 const ENCRYPTED_KEY_PREFIX = 'aive_enc_';
 
+const defaultProviders: Record<AIProvider, AIProviderConfig> = {
+  ollama: { provider: 'ollama', baseUrl: 'http://localhost:11434', model: 'llama3' },
+  openai: { provider: 'openai', apiKey: '', model: 'gpt-4o' },
+  claude: { provider: 'claude', apiKey: '', model: 'claude-sonnet-4-20250514' },
+  xai: { provider: 'xai', apiKey: '', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.3' },
+};
+
 interface AIState {
   providers: Record<AIProvider, AIProviderConfig>;
   defaultProvider: AIProvider;
@@ -58,11 +65,7 @@ async function loadAndDecrypt(key: string): Promise<string> {
 export const useAIStore = create<AIState & AIActions>()(
   persist(
     (set, get) => ({
-      providers: {
-        ollama: { provider: 'ollama', baseUrl: 'http://localhost:11434', model: 'llama3' },
-        openai: { provider: 'openai', apiKey: '', model: 'gpt-4o' },
-        claude: { provider: 'claude', apiKey: '', model: 'claude-sonnet-4-20250514' },
-      },
+      providers: defaultProviders,
       defaultProvider: 'ollama',
       customFillerWords: '',
       fillerResult: null,
@@ -75,7 +78,7 @@ export const useAIStore = create<AIState & AIActions>()(
         set((state) => ({
           providers: {
             ...state.providers,
-            [provider]: { ...state.providers[provider], ...config },
+            [provider]: { ...defaultProviders[provider], ...state.providers[provider], ...config },
           },
         }));
 
@@ -96,16 +99,19 @@ export const useAIStore = create<AIState & AIActions>()(
         set({ isProcessing: active, processingMessage: message ?? '' }),
 
       hydrateKeys: async () => {
-        const [openaiKey, claudeKey] = await Promise.all([
+        const [openaiKey, claudeKey, xaiKey] = await Promise.all([
           loadAndDecrypt('openai_apiKey'),
           loadAndDecrypt('claude_apiKey'),
+          loadAndDecrypt('xai_apiKey'),
         ]);
         const state = get();
         set({
           providers: {
             ...state.providers,
-            openai: { ...state.providers.openai, apiKey: openaiKey },
-            claude: { ...state.providers.claude, apiKey: claudeKey },
+            ollama: { ...defaultProviders.ollama, ...state.providers.ollama },
+            openai: { ...defaultProviders.openai, ...state.providers.openai, apiKey: openaiKey },
+            claude: { ...defaultProviders.claude, ...state.providers.claude, apiKey: claudeKey },
+            xai: { ...defaultProviders.xai, ...state.providers.xai, apiKey: xaiKey },
           },
           _keysHydrated: true,
         });
@@ -115,11 +121,12 @@ export const useAIStore = create<AIState & AIActions>()(
       name: 'aive-ai-settings',
       partialize: (state) => ({
         providers: {
-          ollama: { ...state.providers.ollama, apiKey: undefined },
-          openai: { ...state.providers.openai, apiKey: '' },
-          claude: { ...state.providers.claude, apiKey: '' },
+          ollama: { ...defaultProviders.ollama, ...state.providers.ollama, apiKey: undefined },
+          openai: { ...defaultProviders.openai, ...state.providers.openai, apiKey: '' },
+          claude: { ...defaultProviders.claude, ...state.providers.claude, apiKey: '' },
+          xai: { ...defaultProviders.xai, ...state.providers.xai, apiKey: '' },
         },
-        defaultProvider: state.defaultProvider,
+        defaultProvider: state.defaultProvider === 'xai' || state.defaultProvider in defaultProviders ? state.defaultProvider : 'ollama',
         customFillerWords: state.customFillerWords,
       }),
     },

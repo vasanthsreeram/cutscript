@@ -21,6 +21,21 @@ import {
 const IS_ELECTRON = !!window.electronAPI;
 
 type Panel = 'ai' | 'settings' | 'export' | null;
+type DriveFile = {
+  id: string;
+  path: string;
+  name: string;
+  category: string;
+  kind: string;
+};
+type DriveProject = {
+  id: string;
+  title: string;
+  files: DriveFile[];
+  video?: DriveFile;
+  transcript?: DriveFile;
+  srt?: DriveFile;
+};
 
 export default function App() {
   const {
@@ -37,7 +52,11 @@ export default function App() {
 
   const [activePanel, setActivePanel] = useState<Panel>(null);
   const [manualPath, setManualPath] = useState('');
-  const [whisperModel, setWhisperModel] = useState('base');
+  const [driveUrl, setDriveUrl] = useState('');
+  const [driveProjects, setDriveProjects] = useState<DriveProject[]>([]);
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveStatus, setDriveStatus] = useState('');
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useKeyboardShortcuts();
@@ -87,13 +106,41 @@ export default function App() {
     await transcribeVideo(path);
   };
 
+  const handleBrowserUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setTranscribing(true, 0);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const uploadRes = await fetch(`${backendUrl}/upload`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (!uploadRes.ok) throw new Error(`Upload failed: ${uploadRes.statusText}`);
+      const { path } = await uploadRes.json();
+      loadVideo(path);
+      await transcribeVideo(path);
+    } catch (err) {
+      console.error('Upload error:', err);
+      alert(`Upload failed. Check the console for details.\n\n${err}`);
+      setTranscribing(false);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const transcribeVideo = async (path: string) => {
     setTranscribing(true, 0);
     try {
       const res = await fetch(`${backendUrl}/transcribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_path: path, model: whisperModel }),
+        body: JSON.stringify({
+          file_path: path,
+          provider: 'whisperx',
+          model: 'base',
+        }),
       });
       if (!res.ok) throw new Error(`Transcription failed: ${res.statusText}`);
       const data = await res.json();
@@ -106,34 +153,78 @@ export default function App() {
     }
   };
 
+  const inspectDrive = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const url = driveUrl.trim();
+    if (!url) return;
+    setDriveLoading(true);
+    setDriveStatus('Scanning Drive folder...');
+    try {
+      const res = await fetch(`${backendUrl}/drive/inspect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Drive scan failed');
+      setDriveProjects(data.projects || []);
+      setDriveStatus(`${data.projects?.length || 0} projects found`);
+    } catch (err) {
+      console.error('Drive import error:', err);
+      setDriveStatus(`Drive scan failed: ${err}`);
+    } finally {
+      setDriveLoading(false);
+    }
+  };
+
+  const openDriveProject = async (project: DriveProject) => {
+    const file = project.video;
+    if (!file) return;
+    setOpeningProjectId(project.id);
+    setDriveStatus(`Downloading ${file.name}...`);
+    try {
+      const res = await fetch(`${backendUrl}/drive/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_id: file.id, path: file.path }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Drive download failed');
+      loadVideo(data.path);
+      await transcribeVideo(data.path);
+      setDriveStatus(`Opened ${project.title}`);
+    } catch (err) {
+      console.error('Drive open error:', err);
+      setDriveStatus(`Open failed: ${err}`);
+    } finally {
+      setOpeningProjectId(null);
+    }
+  };
+
   const togglePanel = (panel: Panel) =>
     setActivePanel((prev) => (prev === panel ? null : panel));
 
   if (!videoPath) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center gap-8 bg-editor-bg px-6">
-        <div className="flex flex-col items-center gap-3">
+      <div className="h-screen flex bg-editor-bg overflow-hidden">
+        <ProjectSidebar
+          driveUrl={driveUrl}
+          setDriveUrl={setDriveUrl}
+          inspectDrive={inspectDrive}
+          driveProjects={driveProjects}
+          driveLoading={driveLoading}
+          driveStatus={driveStatus}
+          openDriveProject={openDriveProject}
+          openingProjectId={openingProjectId}
+        />
+        <main className="flex-1 flex flex-col items-center justify-center gap-8 px-4 sm:px-6">
+          <div className="flex flex-col items-center gap-3">
           <Film className="w-14 h-14 text-editor-accent opacity-80" />
           <h1 className="text-3xl font-semibold tracking-tight">CutScript</h1>
           <p className="text-editor-text-muted text-sm max-w-sm text-center">
             Open-source text-based video editing powered by AI.
           </p>
-        </div>
-
-        {/* Whisper model selector */}
-        <div className="flex items-center gap-3">
-          <label className="text-xs text-editor-text-muted whitespace-nowrap">Whisper model:</label>
-          <select
-            value={whisperModel}
-            onChange={(e) => setWhisperModel(e.target.value)}
-            className="px-3 py-1.5 bg-editor-surface border border-editor-border rounded-lg text-xs text-editor-text focus:outline-none focus:border-editor-accent"
-          >
-            <option value="tiny">tiny (~75 MB, fastest)</option>
-            <option value="base">base (~140 MB, fast)</option>
-            <option value="small">small (~460 MB, good)</option>
-            <option value="medium">medium (~1.5 GB, better)</option>
-            <option value="large">large (~2.9 GB, best)</option>
-          </select>
+          <p className="text-[11px] text-editor-text-muted">Local Whisper base is used by default.</p>
         </div>
 
         {IS_ELECTRON ? (
@@ -158,14 +249,27 @@ export default function App() {
           <div className="w-full max-w-lg space-y-3">
             <div className="flex items-center gap-2 px-3 py-1.5 bg-editor-warning/10 border border-editor-warning/30 rounded-lg">
               <span className="text-editor-warning text-xs">
-                Running in browser — paste the full path to your video file below.
+                Running in browser — upload a file to the server or paste a server-side file path.
               </span>
             </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/*,audio/*"
+              onChange={handleBrowserUpload}
+              className="hidden"
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-editor-accent hover:bg-editor-accent-hover rounded-lg text-sm text-white font-medium transition-colors"
+            >
+              <FolderOpen className="w-4 h-4" />
+              Upload Video File
+            </button>
             <form onSubmit={handleManualSubmit} className="flex gap-2">
               <div className="flex-1 relative">
                 <FolderSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-editor-text-muted pointer-events-none" />
                 <input
-                  ref={fileInputRef}
                   type="text"
                   value={manualPath}
                   onChange={(e) => setManualPath(e.target.value)}
@@ -188,12 +292,24 @@ export default function App() {
             </p>
           </div>
         )}
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="h-screen flex flex-col bg-editor-bg overflow-hidden">
+    <div className="h-screen flex bg-editor-bg overflow-hidden">
+      <ProjectSidebar
+        driveUrl={driveUrl}
+        setDriveUrl={setDriveUrl}
+        inspectDrive={inspectDrive}
+        driveProjects={driveProjects}
+        driveLoading={driveLoading}
+        driveStatus={driveStatus}
+        openDriveProject={openDriveProject}
+        openingProjectId={openingProjectId}
+      />
+      <div className="flex-1 flex flex-col min-w-0">
       {/* Top bar */}
       <header className="h-12 flex items-center justify-between px-4 border-b border-editor-border shrink-0">
         <div className="flex items-center gap-3">
@@ -275,7 +391,76 @@ export default function App() {
           </div>
         )}
       </div>
+      </div>
     </div>
+  );
+}
+
+function ProjectSidebar({
+  driveUrl,
+  setDriveUrl,
+  inspectDrive,
+  driveProjects,
+  driveLoading,
+  driveStatus,
+  openDriveProject,
+  openingProjectId,
+}: {
+  driveUrl: string;
+  setDriveUrl: (value: string) => void;
+  inspectDrive: (e?: React.FormEvent) => void;
+  driveProjects: DriveProject[];
+  driveLoading: boolean;
+  driveStatus: string;
+  openDriveProject: (project: DriveProject) => void;
+  openingProjectId: string | null;
+}) {
+  return (
+    <aside className="w-40 sm:w-72 shrink-0 border-r border-editor-border bg-editor-surface/80 flex flex-col min-h-0">
+      <div className="p-2 sm:p-3 border-b border-editor-border">
+        <div className="flex items-center gap-2 mb-2">
+          <Film className="w-4 h-4 text-editor-accent" />
+          <span className="text-xs font-semibold">Projects</span>
+        </div>
+        <form onSubmit={inspectDrive} className="space-y-2">
+          <input
+            value={driveUrl}
+            onChange={(e) => setDriveUrl(e.target.value)}
+            placeholder="Google Drive folder"
+            className="w-full px-2 py-1.5 bg-editor-bg border border-editor-border rounded text-[11px] text-editor-text placeholder:text-editor-text-muted/50 focus:outline-none focus:border-editor-accent"
+          />
+          <button
+            type="submit"
+            disabled={driveLoading || !driveUrl.trim()}
+            className="w-full flex items-center justify-center gap-1 px-2 py-1.5 bg-editor-accent hover:bg-editor-accent-hover disabled:opacity-40 rounded text-[11px] text-white font-medium transition-colors"
+          >
+            {driveLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <FolderSearch className="w-3 h-3" />}
+            Scan
+          </button>
+        </form>
+        {driveStatus && <p className="mt-2 text-[10px] text-editor-text-muted break-words">{driveStatus}</p>}
+      </div>
+      <div className="flex-1 overflow-y-auto p-1.5 sm:p-2 space-y-1.5">
+        {driveProjects.map((project) => (
+          <button
+            key={project.id}
+            onClick={() => openDriveProject(project)}
+            disabled={!project.video || openingProjectId === project.id}
+            className="w-full text-left p-2 rounded border border-editor-border bg-editor-bg hover:border-editor-accent disabled:opacity-50 transition-colors"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium truncate">{project.title}</span>
+              {openingProjectId === project.id && <Loader2 className="w-3 h-3 animate-spin text-editor-accent" />}
+            </div>
+            <div className="mt-1 flex gap-1 text-[9px] text-editor-text-muted">
+              {project.video && <span>video</span>}
+              {project.srt && <span>srt</span>}
+              {project.transcript && <span>txt</span>}
+            </div>
+          </button>
+        ))}
+      </div>
+    </aside>
   );
 }
 

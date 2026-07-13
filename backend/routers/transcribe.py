@@ -1,4 +1,4 @@
-"""Transcription endpoint using WhisperX."""
+"""Transcription endpoint using WhisperX or xAI Grok STT."""
 
 import logging
 from typing import Optional
@@ -16,9 +16,12 @@ router = APIRouter()
 class TranscribeRequest(BaseModel):
     file_path: str
     model: str = "base"
+    provider: str = "whisperx"
     language: Optional[str] = None
     use_gpu: bool = True
     use_cache: bool = True
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
     diarize: bool = False
     hf_token: Optional[str] = None
     num_speakers: Optional[int] = None
@@ -30,9 +33,12 @@ async def transcribe(req: TranscribeRequest):
         result = transcribe_audio(
             file_path=req.file_path,
             model_name=req.model,
+            provider=req.provider,
             use_gpu=req.use_gpu,
             use_cache=req.use_cache,
             language=req.language,
+            api_key=req.api_key,
+            base_url=req.base_url,
         )
 
         if req.diarize and req.hf_token:

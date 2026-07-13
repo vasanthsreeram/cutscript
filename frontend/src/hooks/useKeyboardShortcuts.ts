@@ -222,14 +222,14 @@ function toggleCheatsheet() {
   const rows = shortcuts
     .map(
       ([key, desc]) =>
-        `<tr><td style="padding:6px 16px 6px 0;font-family:monospace;color:#818cf8;font-weight:600">${key}</td><td style="padding:6px 0;color:#e2e8f0">${desc}</td></tr>`,
+        `<tr><td style="padding:6px 16px 6px 0;font-family:monospace;color:#b65f3a;font-weight:600">${key}</td><td style="padding:6px 0;color:#2b2926">${desc}</td></tr>`,
     )
     .join('');
 
-  overlay.innerHTML = `<div style="background:#1a1d27;border:1px solid #2a2d3a;border-radius:12px;padding:24px 32px;max-width:400px;" onclick="event.stopPropagation()">
-    <h3 style="margin:0 0 16px;font-size:14px;font-weight:600;color:#e2e8f0">Keyboard Shortcuts</h3>
+  overlay.innerHTML = `<div style="background:#fffaf0;border:1px solid #ded7ca;border-radius:8px;padding:24px 32px;max-width:400px;" onclick="event.stopPropagation()">
+    <h3 style="margin:0 0 16px;font-size:14px;font-weight:600;color:#2b2926">Keyboard Shortcuts</h3>
     <table style="font-size:13px">${rows}</table>
-    <p style="margin:16px 0 0;font-size:11px;color:#94a3b8;text-align:center">Press ? or click outside to close</p>
+    <p style="margin:16px 0 0;font-size:11px;color:#756f66;text-align:center">Press ? or click outside to close</p>
   </div>`;
 
   document.body.appendChild(overlay);

@@ -1,12 +1,15 @@
-"""AI feature endpoints: filler word detection, clip creation, Ollama model listing."""
+"""AI feature endpoints: filler word detection, clip creation, TTS, and model listing."""
 
 import logging
+from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from services.ai_provider import AIProvider, detect_filler_words, create_clip_suggestion
+from services.dub_tts import synthesize_with_dub
+from services.xai_audio import synthesize_with_xai
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -37,6 +40,18 @@ class ClipRequest(BaseModel):
     api_key: Optional[str] = None
     base_url: Optional[str] = None
     target_duration: int = 60
+
+
+class TTSRequest(BaseModel):
+    text: str
+    output_path: str
+    provider: str = "dub"
+    voice: str = "vas_default"
+    style: Optional[str] = None
+    format: str = "mp3"
+    language: str = "en"
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
 
 
 @router.post("/ai/filler-removal")
@@ -81,3 +96,33 @@ async def create_clip(req: ClipRequest):
 async def ollama_models(base_url: str = "http://localhost:11434"):
     models = AIProvider.list_ollama_models(base_url)
     return {"models": models}
+
+
+@router.post("/ai/tts")
+async def text_to_speech(req: TTSRequest):
+    if not req.text.strip():
+        raise HTTPException(status_code=400, detail="Text is required.")
+    try:
+        if req.provider == "dub":
+            return synthesize_with_dub(
+                text=req.text,
+                output_path=Path(req.output_path),
+                profile_id=req.voice,
+                style=req.style,
+                base_url=req.base_url,
+            )
+        if req.provider != "xai":
+            raise HTTPException(status_code=400, detail="Unsupported TTS provider.")
+        text = f"{req.style.strip()}\n\n{req.text}" if req.style else req.text
+        return synthesize_with_xai(
+            text=text,
+            output_path=Path(req.output_path),
+            voice=req.voice,
+            audio_format=req.format,
+            language=req.language,
+            api_key=req.api_key,
+            base_url=req.base_url,
+        )
+    except Exception as e:
+        logger.error(f"TTS failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))

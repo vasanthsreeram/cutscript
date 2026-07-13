@@ -134,7 +134,7 @@ export default function WaveformTimeline() {
       if (dur > 0 && video) {
         const px = (video.currentTime / dur) * width;
         ctx.beginPath();
-        ctx.strokeStyle = '#6366f1';
+        ctx.strokeStyle = '#b65f3a';
         ctx.lineWidth = 2;
         ctx.moveTo(px, 0);
         ctx.lineTo(px, height);

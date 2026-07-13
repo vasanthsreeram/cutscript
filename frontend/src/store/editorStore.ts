@@ -45,6 +45,11 @@ interface EditorActions {
   reset: () => void;
 }
 
+const defaultBackendUrl =
+  typeof window !== 'undefined' && window.location.protocol.startsWith('http')
+    ? window.location.origin
+    : 'http://localhost:8642';
+
 const initialState: EditorState = {
   videoPath: null,
   videoUrl: null,
@@ -61,7 +66,7 @@ const initialState: EditorState = {
   transcriptionProgress: 0,
   isExporting: false,
   exportProgress: 0,
-  backendUrl: 'http://localhost:8642',
+  backendUrl: defaultBackendUrl,
 };
 
 let nextRangeId = 1;

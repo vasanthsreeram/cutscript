@@ -1,6 +1,5 @@
 """
-WhisperX-based transcription service with word-level alignment.
-Falls back to standard Whisper if WhisperX is not available.
+Transcription service with WhisperX and xAI Grok STT support.
 """
 
 import logging
@@ -12,6 +11,7 @@ import torch
 from utils.gpu_utils import get_optimal_device, configure_gpu
 from utils.audio_processing import extract_audio
 from utils.cache import load_from_cache, save_to_cache
+from services.xai_audio import transcribe_with_xai
 
 logger = logging.getLogger(__name__)
 
@@ -20,9 +20,23 @@ _model_cache: dict = {}
 try:
     import whisperx
     WHISPERX_AVAILABLE = True
-except ImportError:
+except Exception as e:
+    logger.warning(f"WhisperX unavailable, falling back to faster-whisper/Whisper: {e}")
     WHISPERX_AVAILABLE = False
+
+try:
+    from faster_whisper import WhisperModel
+    FASTER_WHISPER_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"faster-whisper unavailable: {e}")
+    FASTER_WHISPER_AVAILABLE = False
+
+try:
     import whisper
+    STANDARD_WHISPER_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"standard Whisper unavailable: {e}")
+    STANDARD_WHISPER_AVAILABLE = False
 
 try:
     HF_TOKEN = None
@@ -51,8 +65,12 @@ def _load_model(model_name: str, device: torch.device):
             device=str(device),
             compute_type=compute_type,
         )
-    else:
+    elif FASTER_WHISPER_AVAILABLE:
+        model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    elif STANDARD_WHISPER_AVAILABLE:
         model = whisper.load_model(model_name, device=device)
+    else:
+        raise RuntimeError("No local Whisper backend is available.")
 
     _model_cache[cache_key] = model
     return model
@@ -61,9 +79,12 @@ def _load_model(model_name: str, device: torch.device):
 def transcribe_audio(
     file_path: str,
     model_name: str = "base",
+    provider: str = "whisperx",
     use_gpu: bool = True,
     use_cache: bool = True,
     language: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
 ) -> dict:
     """
     Transcribe audio/video file and return word-level timestamps.
@@ -73,8 +94,9 @@ def transcribe_audio(
     """
     file_path = Path(file_path)
 
+    cache_key = f"transcribe_{provider}"
     if use_cache:
-        cached = load_from_cache(file_path, model_name, "transcribe_wx")
+        cached = load_from_cache(file_path, model_name, cache_key)
         if cached:
             logger.info("Using cached transcription")
             return cached
@@ -85,18 +107,21 @@ def transcribe_audio(
     else:
         audio_path = file_path
 
-    device = _get_device(use_gpu)
-    model = _load_model(model_name, device)
-
-    logger.info(f"Transcribing: {file_path}")
-
-    if WHISPERX_AVAILABLE:
-        result = _transcribe_whisperx(model, str(audio_path), device, language)
+    logger.info(f"Transcribing with {provider}: {file_path}")
+    if provider == "xai-stt":
+        result = transcribe_with_xai(audio_path, language, api_key, base_url)
     else:
-        result = _transcribe_standard(model, str(audio_path), language)
+        device = _get_device(use_gpu)
+        model = _load_model(model_name, device)
+        if WHISPERX_AVAILABLE:
+            result = _transcribe_whisperx(model, str(audio_path), device, language)
+        elif FASTER_WHISPER_AVAILABLE:
+            result = _transcribe_faster_whisper(model, str(audio_path), language)
+        else:
+            result = _transcribe_standard(model, str(audio_path), language)
 
     if use_cache:
-        save_to_cache(file_path, result, model_name, "transcribe_wx")
+        save_to_cache(file_path, result, model_name, cache_key)
 
     return result
 
@@ -148,6 +173,44 @@ def _transcribe_whisperx(model, audio_path: str, device: torch.device, language:
             "start": round(seg.get("start", 0), 3),
             "end": round(seg.get("end", 0), 3),
             "text": seg.get("text", "").strip(),
+            "words": seg_words,
+        })
+
+    return {
+        "words": words,
+        "segments": segments,
+        "language": detected_language,
+    }
+
+
+def _transcribe_faster_whisper(model, audio_path: str, language: Optional[str]) -> dict:
+    """Fallback with word-level timestamps via faster-whisper."""
+    opts = {"word_timestamps": True}
+    if language:
+        opts["language"] = language
+
+    result_segments, info = model.transcribe(audio_path, **opts)
+    detected_language = getattr(info, "language", None) or language or "en"
+
+    words = []
+    segments = []
+    for i, seg in enumerate(result_segments):
+        seg_words = []
+        for w in getattr(seg, "words", None) or []:
+            word_obj = {
+                "word": (w.word or "").strip(),
+                "start": round(float(w.start or 0), 3),
+                "end": round(float(w.end or 0), 3),
+                "confidence": round(float(w.probability or 0), 3),
+            }
+            words.append(word_obj)
+            seg_words.append(word_obj)
+
+        segments.append({
+            "id": i,
+            "start": round(float(seg.start or 0), 3),
+            "end": round(float(seg.end or 0), 3),
+            "text": (seg.text or "").strip(),
             "words": seg_words,
         })
 

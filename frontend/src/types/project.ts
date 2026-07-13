@@ -62,7 +62,7 @@ export interface CaptionStyle {
   bold: boolean;
 }
 
-export type AIProvider = 'ollama' | 'openai' | 'claude';
+export type AIProvider = 'ollama' | 'openai' | 'claude' | 'xai';
 
 export interface AIProviderConfig {
   provider: AIProvider;

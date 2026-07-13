@@ -4,11 +4,11 @@ import stat
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request, HTTPException
+from fastapi import FastAPI, Query, Request, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from routers import transcribe, export, ai, captions, audio
+from routers import transcribe, export, ai, captions, audio, drive
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -41,6 +41,9 @@ app.include_router(export.router)
 app.include_router(ai.router)
 app.include_router(captions.router)
 app.include_router(audio.router)
+app.include_router(drive.router)
+
+UPLOAD_DIR = Path.home() / "CutScriptUploads"
 
 
 MIME_MAP = {
@@ -110,6 +113,26 @@ async def serve_local_file(request: Request, path: str = Query(...)):
             "Content-Length": str(file_size),
         },
     )
+
+
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    """Upload a browser-selected media file to the server for editing."""
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "upload").name
+    output_path = UPLOAD_DIR / safe_name
+    stem = output_path.stem
+    suffix = output_path.suffix
+    counter = 1
+    while output_path.exists():
+        output_path = UPLOAD_DIR / f"{stem}_{counter}{suffix}"
+        counter += 1
+
+    with open(output_path, "wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            out.write(chunk)
+
+    return {"path": str(output_path)}
 
 
 @app.get("/health")
