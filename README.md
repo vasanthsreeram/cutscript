@@ -128,6 +128,10 @@ cutscript/
 | POST | /audio/clean | Noise reduction (DeepFilterNet) |
 | GET | /audio/capabilities | Check audio processing availability |
 
+## Credit
+
+CutScript was originally written by [DataAnts-AI](https://github.com/DataAnts-AI) and released under the MIT License. This is Vasanth Sreeram's version of it.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE) for details.
